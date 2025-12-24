@@ -1,0 +1,245 @@
+<div class="hierarchy-container">
+    <!-- Left Sidebar: Tree -->
+    <div class="tree-sidebar">
+        <h2>Asset Explorer</h2>
+
+        <div class="global-search-container" style="padding: 0 16px; margin-bottom: 10px;">
+            <mat-form-field appearance="outline" style="width: 100%; font-size: 14px;">
+                <mat-icon matPrefix>search</mat-icon>
+                <input type="text" placeholder="Search hierarchy..." matInput [formControl]="globalSearchControl"
+                    [matAutocomplete]="auto">
+                <mat-autocomplete #auto="matAutocomplete" [displayWith]="displayFn"
+                    (optionSelected)="onGlobalOptionSelected($event)">
+                    <mat-option *ngFor="let option of filteredGlobalOptions | async" [value]="option">
+                        <span>{{ option.name }}</span>
+                        <small style="opacity: 0.7; margin-left: 8px;">{{ option.type }}</small>
+                    </mat-option>
+                </mat-autocomplete>
+            </mat-form-field>
+        </div>
+
+        <div *ngIf="isLoading" class="loader-container">
+            <mat-spinner diameter="40"></mat-spinner>
+        </div>
+
+        <mat-tree [dataSource]="dataSource" [treeControl]="treeControl" class="asset-tree">
+            <!-- Leaf Node -->
+            <mat-tree-node *matTreeNodeDef="let node" matTreeNodeToggle>
+                <button mat-icon-button disabled></button>
+                <div class="node-content" [class.selected]="selectedNode === node" (click)="selectNode(node)">
+                    <mat-icon class="node-icon type-{{node.type | lowercase}}">
+                        {{ node.type === 'Rack' ? 'dns' : 'circle' }}
+                    </mat-icon>
+                    <span class="node-label" [matTooltip]="node.name" matTooltipPosition="right">{{ node.name }}</span>
+                    <span class="node-type">{{ node.type }}</span>
+                </div>
+            </mat-tree-node>
+
+            <!-- Expandable Node -->
+            <mat-nested-tree-node *matTreeNodeDef="let node; when: hasChild">
+                <div class="mat-tree-node">
+                    <button mat-icon-button matTreeNodeToggle [attr.aria-label]="'Toggle ' + node.name">
+                        <mat-icon class="mat-icon-rtl-mirror">
+                            {{treeControl.isExpanded(node) ? 'expand_more' : 'chevron_right'}}
+                        </mat-icon>
+                    </button>
+                    <div class="node-content" [class.selected]="selectedNode === node" (click)="selectNode(node)">
+                        <mat-icon class="node-icon type-{{node.type | lowercase}}">
+                            {{ node.type === 'Location' ? 'public' :
+                            node.type === 'Building' ? 'domain' :
+                            node.type === 'Wing' ? 'meeting_room' :
+                            node.type === 'Floor' ? 'layers' :
+                            node.type === 'Datacenter' ? 'storage' : 'dns'
+                            }}
+                        </mat-icon>
+                        <span class="node-label" [matTooltip]="node.name" matTooltipPosition="right">{{ node.name
+                            }}</span>
+                        <span class="node-type">{{ node.type }}</span>
+                    </div>
+                </div>
+                <!-- There is inline padding applied to this div using CSS class -->
+                <div [class.example-tree-invisible]="!treeControl.isExpanded(node)" role="group">
+                    <ng-container matTreeNodeOutlet></ng-container>
+                </div>
+            </mat-nested-tree-node>
+        </mat-tree>
+    </div>
+
+    <!-- Right: Detail View -->
+    <div class="detail-view">
+        <div class="top-bar" *ngIf="selectedNode">
+            <h1>
+                {{ selectedNode.type }} : {{ selectedNode.name }}
+                <span class="status-indicator"
+                    *ngIf="selectedNode.status"
+                    [class.status-active]="selectedNode.status === 'active'"
+                    [class.status-passive]="selectedNode.status !== 'active'">
+                    <mat-icon>{{ selectedNode.status === 'active' ? 'check_circle' : 'error' }}</mat-icon>
+                    <span>{{ (selectedNode.status || 'Operational') | titlecase }}</span>
+                </span>
+            </h1>
+            <div class="actions">
+                <button mat-raised-button color="primary" [routerLink]="['add']"
+                    *ngIf="selectedNode.type === 'Location'">Add Location</button>
+
+            </div>
+        </div>
+
+        <div class="content-area" *ngIf="selectedNode; else emptyState">
+            <!-- Entity Counts Cards (compact row at top) -->
+            <div class="stats-grid counts-row" *ngIf="overviewData?.counts">
+                <!-- Wings -->
+                <mat-card class="stat-card compact-card"
+                    *ngIf="(overviewData?.counts?.wings ?? 0) > 0">
+                    <mat-card-content>
+                        <div class="count-item">
+                            <div class="count-icon"><mat-icon>meeting_room</mat-icon></div>
+                            <div class="count-meta">
+                                <div class="stat-value small">{{ overviewData?.counts?.wings ?? 0 }}</div>
+                                <div class="stat-label">Wings</div>
+                            </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Floors -->
+                <mat-card class="stat-card compact-card"
+                    *ngIf="(overviewData?.counts?.floors ?? 0) > 0">
+                    <mat-card-content>
+                        <div class="count-item">
+                            <div class="count-icon"><mat-icon>layers</mat-icon></div>
+                            <div class="count-meta">
+                                <div class="stat-value small">{{ overviewData?.counts?.floors ?? 0 }}</div>
+                                <div class="stat-label">Floors</div>
+                            </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Datacenters -->
+                <mat-card class="stat-card compact-card"
+                    *ngIf="(overviewData?.counts?.datacenters ?? 0) > 0">
+                    <mat-card-content>
+                        <div class="count-item">
+                            <div class="count-icon"><mat-icon>storage</mat-icon></div>
+                            <div class="count-meta">
+                                <div class="stat-value small">{{ overviewData?.counts?.datacenters ?? 0 }}</div>
+                                <div class="stat-label">Datacenters</div>
+                            </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Racks -->
+                <mat-card class="stat-card compact-card"
+                    *ngIf="(overviewData?.counts?.racks ?? 0) > 0">
+                    <mat-card-content>
+                        <div class="count-item">
+                            <div class="count-icon"><mat-icon>dns</mat-icon></div>
+                            <div class="count-meta">
+                                <div class="stat-value small">{{ overviewData?.counts?.racks ?? 0 }}</div>
+                                <div class="stat-label">Racks</div>
+                            </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Devices -->
+                <mat-card class="stat-card compact-card"
+                    *ngIf="(overviewData?.counts?.devices ?? 0) > 0">
+                    <mat-card-content>
+                        <div class="count-item">
+                            <div class="count-icon"><mat-icon>devices</mat-icon></div>
+                            <div class="count-meta">
+                                <div class="stat-value small">{{ overviewData?.counts?.devices ?? 0 }}</div>
+                                <div class="stat-label">Devices</div>
+                            </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+            </div>
+
+            <div class="stats-grid">
+                <!-- Capacity Card -->
+                <mat-card class="stat-card dashboard-card" *ngIf="overviewData?.space_stats">
+                    <mat-card-header>
+                        <mat-card-title>Capacity</mat-card-title>
+                    </mat-card-header>
+                    <mat-card-content>
+                        <div class="capacity-status">
+                        <div class="capacity-info">
+                            <div class="capacity-value">
+                                    <span class="used">{{ overviewData?.space_stats?.used_space }}</span>
+                                <span class="separator">/</span>
+                                    <span class="total">
+                                        {{ overviewData?.space_stats?.total_space }}
+                                        {{ overviewData?.space_stats?.unit }}
+                                    </span>
+                                </div>
+                                <div class="progress-bar">
+                                    <div class="progress-fill-used"
+                                        [style.width.%]="overviewData?.space_stats?.used_space_percent || 0">
+                                    </div>
+                                    <div class="progress-fill-available"
+                                        [style.width.%]="overviewData?.space_stats?.available_space_percent || 0">
+                                    </div>
+                                </div>
+                                <div class="stat-label">
+                                    <span class="legend used-legend">Used</span> ·
+                                    <span class="legend available-legend">Available</span>
+                                </div>
+                            </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+
+                <!-- Device Status Card -->
+                <mat-card class="stat-card dashboard-card" *ngIf="overviewData?.device_stats">
+                    <mat-card-header>
+                        <mat-card-title>Device Status</mat-card-title>
+                    </mat-card-header>
+                    <mat-card-content>
+                        <div class="status-card">
+                            <div class="status-row">
+                                <div class="status-item"
+                                  matTooltip="Active devices include: Active, Online, Running, Enabled, Up, Connected statuses"
+                                  matTooltipPosition="above">
+                                  <mat-icon class="status-icon active">check_circle</mat-icon>
+                                  <span class="status-text">{{ overviewData?.device_stats?.active_devices ?? 0  }} Active Devices</span>
+                                </div>
+                                <div class="status-item" 
+                                  matTooltip="Inactive devices include all other statuses (Offline, Down, Disabled, etc.)"
+                                  matTooltipPosition="above">
+                                  <mat-icon class="status-icon inactive">cancel</mat-icon>
+                                  <span class="status-text">{{ overviewData?.device_stats?.inactive_devices ?? 0 }} Inactive Devices</span>
+                                </div>
+                              </div>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+            </div>
+
+            <!-- Device Stats Cards -->
+            <!-- Device Types Chart -->
+            <div class="stats-grid" *ngIf="overviewData?.device_type_breakdown?.length">
+                <mat-card class="stat-card chart-card">
+                    <mat-card-header>
+                        <mat-card-title>Devices by Type</mat-card-title>
+                    </mat-card-header>
+                    <mat-card-content>
+                        <div class="chart-wrapper">
+                            <canvas #deviceTypeChart></canvas>
+                        </div>
+                    </mat-card-content>
+                </mat-card>
+            </div>
+        </div>
+
+        <ng-template #emptyState>
+            <div class="empty-state">
+                <mat-icon class="empty-icon">account_tree</mat-icon>
+                <h2>Select an asset to view details</h2>
+            </div>
+        </ng-template>
+    </div>
+</div>
